@@ -67,6 +67,12 @@ async function tickBothConsents() {
   });
 }
 
+async function clickConfirm() {
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('hold-and-pay'));
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   callOrder.length = 0;
@@ -89,16 +95,16 @@ describe('CheckoutClient', () => {
     expect((boxes[1] as HTMLInputElement).disabled).toBe(false);
   });
 
-  it('does not offer VNPay and shows a QR placeholder before consent', () => {
+  it('does not offer VNPay and keeps the confirm button disabled before consent', () => {
     render(<CheckoutClient {...PROPS} />);
     expect(screen.queryByText(/vnpay/i)).toBeNull();
     expect(screen.getByText(/Chuyển khoản ngân hàng \(VietQR\)/)).toBeDefined();
-    // No confirm button anywhere.
-    expect(screen.queryByRole('button', { name: /xác nhận thanh toán/i })).toBeNull();
+    // The explicit confirm button exists but is disabled until info + both consents are in.
+    expect((screen.getByTestId('hold-and-pay') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/hiển thị mã QR/i)).toBeDefined();
   });
 
-  it('auto-fires hold → initiate (in order) and reveals the VietQR details once both consents are ticked', async () => {
+  it('does NOT fire on consent toggle — only the confirm button fires hold → initiate, with BOTH consents true', async () => {
     mockCreateHold.mockResolvedValue({
       ok: true,
       holdId: 'hold-1',
@@ -118,22 +124,36 @@ describe('CheckoutClient', () => {
     fillValidForm();
     await tickBothConsents();
 
+    // Ticking both consents must NOT auto-fire — the explicit button is the only trigger.
+    // (The old auto-fire ran synchronously from the 2nd checkbox's onChange.)
+    expect(mockCreateHold).not.toHaveBeenCalled();
+    expect((screen.getByTestId('hold-and-pay') as HTMLButtonElement).disabled).toBe(false);
+
+    await clickConfirm();
+
     expect(mockCreateHold).toHaveBeenCalledTimes(1);
     expect(mockAuthFetch).toHaveBeenCalledTimes(1);
     expect(callOrder).toEqual(['hold', 'initiate']);
     expect(mockAuthFetch.mock.calls[0][0]).toBe('/api/bookings/initiate');
 
+    // Regression (stale-closure bug): initiate MUST carry both consents as true. The old
+    // auto-fire read piiStorage from a stale render closure and POSTed it false → the
+    // server returned 422 and the "agree to both" banner stuck even with both boxes ticked.
+    const body = JSON.parse((mockAuthFetch.mock.calls[0][1] as { body: string }).body);
+    expect(body.consents).toMatchObject({ noRefund: true, piiStorage: true });
+
     expect(await screen.findByText(/thông tin chuyển khoản/i)).toBeDefined();
     expect(screen.getByText('BB-2026-abcd-ef12')).toBeDefined();
   });
 
-  it('does not fire while only one consent is ticked', async () => {
+  it('keeps the confirm button disabled while only one consent is ticked', async () => {
     render(<CheckoutClient {...PROPS} />);
     fillValidForm();
     const boxes = screen.getAllByRole('checkbox');
     await act(async () => {
       fireEvent.click(boxes[0]);
     });
+    expect((screen.getByTestId('hold-and-pay') as HTMLButtonElement).disabled).toBe(true);
     expect(mockCreateHold).not.toHaveBeenCalled();
   });
 
@@ -153,6 +173,7 @@ describe('CheckoutClient', () => {
     render(<CheckoutClient {...PROPS} />);
     fillValidForm();
     await tickBothConsents();
+    await clickConfirm();
 
     expect(await screen.findByText(/hết thời gian giữ chỗ/i)).toBeDefined();
     expect(screen.queryByText(/thông tin chuyển khoản/i)).toBeNull();
@@ -168,7 +189,8 @@ describe('CheckoutClient', () => {
     fireEvent.change(screen.getByPlaceholderText('Nhập email để nhận vé'), { target: { value: 'test@gmial.com' } });
     await tickBothConsents();
 
-    // Domain typo → the soft-gate blocks the auto-fire: no hold yet.
+    // Both consents in, but the email has a domain typo — the override chip is the
+    // explicit trigger here; nothing has fired yet.
     expect(mockCreateHold).not.toHaveBeenCalled();
 
     // Override ("keep this email") fires the hold; it returns a transient SOLD_OUT.
@@ -203,7 +225,7 @@ describe('CheckoutClient', () => {
     expect(mockCreateHold).toHaveBeenCalledTimes(1);
 
     // Buyer edits to a DIFFERENT typo — the grant was pinned to the first email, so it
-    // must not carry over (still a typo → no auto-fire re-arms it either).
+    // must not carry over.
     fireEvent.change(screen.getByPlaceholderText('Nhập email để nhận vé'), { target: { value: 'other@gmial.com' } });
 
     // Retry must re-enter the gate on the new unconfirmed email, NOT bypass it (#602).

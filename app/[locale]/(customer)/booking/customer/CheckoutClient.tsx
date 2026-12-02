@@ -3,13 +3,16 @@
 /**
  * CheckoutClient — merged customer-info + consent + auto payment step.
  *
- * Flow (no explicit "confirm" button):
+ * Flow (explicit "Giữ chỗ & lấy mã QR" button):
  *   1. Fill passenger info (name/phone/email + pickup). Consent + payment stay
  *      disabled/greyed until the info is valid.
- *   2. Tick BOTH consents → the page AUTOMATICALLY runs createHold → initiate
- *      (booking created only AFTER consent — the Issue 089 legal gate) → reveals
- *      the real VietQR transfer details + BankTransferClient (countdown +
- *      auto-redirect on paid).
+ *   2. Tick BOTH consents → the confirm button enables. Pressing it runs
+ *      createHold → initiate (booking created only AFTER consent — the Issue 089
+ *      legal gate) → reveals the real VietQR transfer details + BankTransferClient
+ *      (countdown + auto-redirect on paid). The button (not a checkbox onChange) is
+ *      the single trigger, so fire() always reads committed consent state — a prior
+ *      auto-fire read the toggles from a stale render closure and POSTed one consent
+ *      as false, yielding a stuck "agree to both" 422 even with both boxes ticked.
  *
  * Why booking-before-QR: a scannable QR must be backed by an existing Booking
  * row. If a customer paid before the booking existed, the transfer would land as
@@ -128,7 +131,9 @@ export function CheckoutClient({
   // mismatched selection is dropped). Null until the hold succeeds; then it authoritatively
   // replaces the results-card selection in the display.
   const [resolvedBoarding, setResolvedBoarding] = useState<{ point: string | null; time: string | null } | null>(null);
-  // Guards the auto-fire so createHold/initiate run exactly once (retry is manual).
+  // Guards the confirm button + email-suggestion shortcuts so a rapid double-click
+  // can't run createHold/initiate twice (retry is manual). Re-armed when the typo
+  // gate blocks a submit so the buyer can fire again after correcting the email.
   const firedRef = useRef(false);
   // #586: the override args that last got us PAST the typo gate. retry() replays them so a
   // transient hold error after an override/correction doesn't re-enter the gate on the
@@ -292,16 +297,6 @@ export function CheckoutClient({
     }
   }
 
-  // Auto-fire once info is valid AND both consents are accepted. Triggered from
-  // the consent toggles (consents are disabled until infoComplete, so info is
-  // always valid at this point). firedRef guards against a double-fire.
-  function maybeAutoFire(nextNoRefund: boolean, nextPii: boolean) {
-    if (infoComplete && nextNoRefund && nextPii && !firedRef.current) {
-      firedRef.current = true;
-      void fire();
-    }
-  }
-
   function retry() {
     setHoldAlert(null);
     setInitiateError(null);
@@ -328,10 +323,14 @@ export function CheckoutClient({
                   id="buyerName"
                   name="buyerName"
                   type="text"
+                  required
+                  autoComplete="name"
+                  maxLength={100}
                   value={buyerName}
                   onChange={(e) => setBuyerName(e.target.value)}
                   disabled={locked}
                   placeholder={t('checkout.fullNamePlaceholder')}
+                  aria-invalid={buyerName.trim() ? !!issues.buyerName : undefined}
                   aria-describedby={buyerName.trim() && issues.buyerName ? 'buyerName-error' : undefined}
                 />
                 {buyerName.trim() && issues.buyerName && (
@@ -349,10 +348,15 @@ export function CheckoutClient({
                   id="buyerPhone"
                   name="buyerPhone"
                   type="tel"
+                  required
+                  autoComplete="tel"
+                  inputMode="tel"
+                  maxLength={12}
                   value={buyerPhone}
                   onChange={(e) => setBuyerPhone(e.target.value)}
                   disabled={locked}
                   placeholder={t('checkout.phonePlaceholder')}
+                  aria-invalid={buyerPhone.trim() ? !!issues.buyerPhone : undefined}
                   aria-describedby={buyerPhone.trim() && issues.buyerPhone ? 'buyerPhone-error' : undefined}
                 />
                 {buyerPhone.trim() && issues.buyerPhone && (
@@ -371,31 +375,25 @@ export function CheckoutClient({
                 id="buyerEmail"
                 name="buyerEmail"
                 type="email"
+                required
+                autoComplete="email"
+                inputMode="email"
+                maxLength={254}
                 value={buyerEmail}
                 onChange={(e) => {
                   const next = e.target.value;
                   setBuyerEmail(next);
+                  setInitiateError(null);
                   // #602: a skipTypoGate grant is pinned to the email it was earned for.
                   // Editing away from that address drops the grant so retry() re-runs the
                   // gate on the new (possibly-typo) email instead of bypassing it blindly.
                   if (lastFireArgs.current?.skipTypoGate && lastFireArgs.current.email !== next) {
                     lastFireArgs.current = undefined;
                   }
-                  // #586: if a typo gate-block stranded the buyer and they fix the address by
-                  // editing the field directly (not via the suggestion chip), resume the
-                  // auto-flow — consents are already in and nothing else re-fires. Guard on a
-                  // complete, typo-free form and no fire in flight so we never fire on partial
-                  // input or double-fire (validate `next` explicitly; buyerEmail state lags here).
-                  const nextInfoOk =
-                    customerFormSchema.safeParse({ buyerName, buyerPhone, buyerEmail: next }).success &&
-                    pickupOk;
-                  if (consented && !firedRef.current && !locked && nextInfoOk && suggestEmail(next) === null) {
-                    firedRef.current = true;
-                    void fire({ email: next });
-                  }
                 }}
                 disabled={locked}
                 placeholder={t('checkout.emailPlaceholder')}
+                aria-invalid={buyerEmail.trim() ? !!issues.buyerEmail : undefined}
                 aria-describedby={buyerEmail.trim() && issues.buyerEmail ? 'buyerEmail-error' : undefined}
               />
               {buyerEmail.trim() && issues.buyerEmail && (
@@ -544,7 +542,7 @@ export function CheckoutClient({
                 checked={noRefund}
                 onChange={(e) => {
                   setNoRefund(e.target.checked);
-                  maybeAutoFire(e.target.checked, piiStorage);
+                  setInitiateError(null);
                 }}
                 disabled={!infoComplete || locked}
                 className="mt-0.5 size-4 shrink-0 accent-primary"
@@ -563,7 +561,7 @@ export function CheckoutClient({
                 checked={piiStorage}
                 onChange={(e) => {
                   setPiiStorage(e.target.checked);
-                  maybeAutoFire(noRefund, e.target.checked);
+                  setInitiateError(null);
                 }}
                 disabled={!infoComplete || locked}
                 className="mt-0.5 size-4 shrink-0 accent-primary"
@@ -576,6 +574,13 @@ export function CheckoutClient({
               </span>
             </label>
           </fieldset>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {t('checkout.agreeTerms')}{' '}
+            <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-primary underline">
+              {t('checkout.termsLink')}
+            </a>
+            .
+          </p>
         </CardContent>
       </Card>
 
@@ -591,7 +596,7 @@ export function CheckoutClient({
         boardingTime={displayBoardingTime}
       />
 
-      {/* 4. Payment — VietQR only; QR reveals automatically after consent */}
+      {/* 4. Payment — VietQR only; QR reveals after pressing the confirm button */}
       <Card className={cn(!infoComplete && 'opacity-60')} aria-disabled={!infoComplete}>
         <CardHeader>
           <CardTitle as="h2">{t('checkout.paymentMethod')}</CardTitle>
@@ -639,11 +644,26 @@ export function CheckoutClient({
               {t('checkout.creatingQr')}
             </div>
           ) : (
-            <p className="mt-4 rounded-lg border border-dashed border-border bg-muted/40 p-4 text-center text-sm text-muted-foreground">
-              {infoComplete
-                ? t('checkout.consentToShowQr')
-                : t('checkout.fillToShowQr')}
-            </p>
+            <div className="mt-4 flex flex-col gap-2">
+              <Button
+                type="button"
+                data-testid="hold-and-pay"
+                disabled={!infoComplete || !consented || locked}
+                onClick={() => {
+                  if (firedRef.current) return;
+                  firedRef.current = true;
+                  void fire();
+                }}
+                className="w-full bg-primary-strong hover:bg-primary-strong/90"
+              >
+                {t('checkout.holdAndPay')}
+              </Button>
+              {(!infoComplete || !consented) && (
+                <p className="text-center text-sm text-muted-foreground">
+                  {infoComplete ? t('checkout.consentToShowQr') : t('checkout.fillToShowQr')}
+                </p>
+              )}
+            </div>
           )}
 
           {revealed && (

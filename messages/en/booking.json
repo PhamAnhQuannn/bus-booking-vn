@@ -49,6 +49,9 @@
     "creatingQr": "Generating payment QR code...",
     "consentToShowQr": "Accept the terms above to show the payment QR code.",
     "fillToShowQr": "Fill in all details to show the payment QR code.",
+    "holdAndPay": "Hold seat & get QR",
+    "agreeTerms": "By booking, you agree to the",
+    "termsLink": "Terms of Service",
     "ticketSent": "After successful payment, your e-ticket will be emailed to the address you entered."
   },
   "error": {

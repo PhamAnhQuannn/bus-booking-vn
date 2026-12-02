@@ -114,10 +114,11 @@ test.describe('Hold booking flow', () => {
     await page.getByLabel(/email/i).fill('test@example.com');
     await expect(page.getByLabel(/số điện thoại|phone/i)).toHaveValue('0912345678');
 
-    // Both consents must be accepted before the CTA enables.
+    // Both consents must be accepted before the confirm button enables, then it is
+    // the single explicit trigger for hold → initiate (no auto-fire on toggle).
     await page.getByRole('checkbox').first().check();
     await page.getByRole('checkbox').nth(1).check();
-    await page.getByRole('button', { name: /xác nhận thanh toán/i }).click();
+    await page.getByTestId('hold-and-pay').click();
 
     // Stays on /booking/customer; the VietQR transfer details reveal inline.
     await expect(page).toHaveURL(/booking\/customer/);
