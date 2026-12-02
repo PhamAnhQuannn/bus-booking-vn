@@ -49,6 +49,9 @@
     "creatingQr": "Đang tạo mã QR thanh toán...",
     "consentToShowQr": "Đồng ý các điều khoản ở trên để hiển thị mã QR thanh toán.",
     "fillToShowQr": "Điền đầy đủ thông tin để hiển thị mã QR thanh toán.",
+    "holdAndPay": "Giữ chỗ & lấy mã QR",
+    "agreeTerms": "Bằng việc đặt vé, bạn đồng ý với",
+    "termsLink": "Điều khoản dịch vụ",
     "ticketSent": "Sau khi thanh toán thành công, vé điện tử sẽ được gửi qua email bạn đã nhập."
   },
   "error": {
