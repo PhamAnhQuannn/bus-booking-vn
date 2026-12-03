@@ -76,7 +76,8 @@
     "amenityWifi": "Wi-Fi",
     "amenityWater": "Water",
     "amenitySocket": "Power socket",
-    "amenityBlanket": "Blanket"
+    "amenityBlanket": "Blanket",
+    "plusDays": "+{count}d"
   },
   "book": {
     "bookTicket": "Book",

@@ -31,6 +31,19 @@ export function arrivalIso(departIso: string, durationMinutes: number): string {
   return new Date(new Date(departIso).getTime() + durationMinutes * 60000).toISOString();
 }
 
+/**
+ * Whole-day difference (arrival − departure) in the VN calendar (Asia/Ho_Chi_Minh).
+ * 0 = same day, N>0 = arrives N calendar days later. Used to render a "+N ngày"
+ * badge when a long trip's arrival clock time crosses midnight (otherwise formatTime
+ * drops the date and a next-day 14:00 looks like it lands the same morning).
+ */
+export function vnDayOffset(departIso: string, arriveIso: string): number {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }); // YYYY-MM-DD
+  const depMs = Date.parse(`${fmt.format(new Date(departIso))}T00:00:00Z`);
+  const arrMs = Date.parse(`${fmt.format(new Date(arriveIso))}T00:00:00Z`);
+  return Math.round((arrMs - depMs) / 86_400_000);
+}
+
 export function durationLabel(mins: number): string {
   const h = Math.floor(mins / 60);
   const m = mins % 60;

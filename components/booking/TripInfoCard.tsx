@@ -89,7 +89,7 @@ export function TripInfoCard({
 
         <div className="grid grid-cols-2 gap-4 border-t border-border/60 pt-4 sm:grid-cols-3">
           <Fact icon={Calendar} label={t('tripInfo.departTime')} value={formatDate(departureAt)} />
-          <Fact icon={Clock} label={t('tripInfo.departHour')} value={formatTime(departureAt)} />
+          <Fact icon={Clock} label={t('tripInfo.departHour')} value={boardingPoint && boardingTime ? boardingTime : formatTime(departureAt)} />
           <Fact icon={MapPin} label={t('tripInfo.pickup')} value={pickup} />
           <Fact icon={Bus} label={t('tripInfo.operator')} value={operatorLegalName} />
           <Fact icon={Armchair} label={t('tripInfo.vehicleType')} value={vehicleLabel} />
