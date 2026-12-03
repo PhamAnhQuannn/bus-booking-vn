@@ -76,7 +76,8 @@
     "amenityWifi": "Wi-Fi",
     "amenityWater": "Nước uống",
     "amenitySocket": "Ổ cắm",
-    "amenityBlanket": "Chân đắp"
+    "amenityBlanket": "Chân đắp",
+    "plusDays": "+{count} ngày"
   },
   "book": {
     "bookTicket": "Đặt vé",
