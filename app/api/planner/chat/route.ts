@@ -90,6 +90,20 @@ export async function POST(req: NextRequest): Promise<Response> {
       });
     }
 
+    // Body-size guard: reject an oversized payload by Content-Length BEFORE req.json()
+    // buffers + parses it. Legit bodies are tiny (≤8 turns × 2000 chars ≈ 16KB); anything
+    // past 32KB is abuse or a bug. (A chunked request without Content-Length slips this
+    // header check, but Vercel still caps the request body at its platform limit ~4.5MB.)
+    const MAX_BODY_BYTES = 32 * 1024;
+    const contentLength = Number(req.headers.get('content-length') ?? 0);
+    if (contentLength > MAX_BODY_BYTES) {
+      logger.warn({ contentLength, max: MAX_BODY_BYTES }, 'planner.chat.denied.too_large');
+      return new Response(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE' }), {
+        status: 413,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     const body = (await req.json().catch(() => null)) as { history?: unknown; locale?: unknown } | null;
     // i18n (P3b): the assistant replies in English when the UI locale is 'en'; any
     // other value (or absent) keeps the default Vietnamese. Only the reply prose is
@@ -273,7 +287,9 @@ export async function POST(req: NextRequest): Promise<Response> {
               providerModel = ev.model;
               // isFallback tính SERVER-SIDE (nguồn sự thật = providerOrder()[0], cùng env PLANNER_LLM_PRIMARY
               // router đọc) → client chỉ render badge, KHÔNG so với bản sao NEXT_PUBLIC_ (S6: lệch env → badge sai).
-              send('provider', { id: ev.id, model: ev.model, isFallback: ev.id !== providerOrder()[0] });
+              // KHÔNG gửi `model` (vd 'claude-haiku-4-5') ra client — info-leak; badge chỉ cần `id`. Model giữ
+              // server-side ở `providerModel` cho log latency.
+              send('provider', { id: ev.id, isFallback: ev.id !== providerOrder()[0] });
               continue;
             }
             if (firstEventAt === null) firstEventAt = performance.now();

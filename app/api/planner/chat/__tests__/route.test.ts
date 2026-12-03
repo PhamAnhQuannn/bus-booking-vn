@@ -195,6 +195,26 @@ describe('POST /api/planner/chat — kill-switch (#549)', () => {
   });
 });
 
+describe('POST /api/planner/chat — body-size guard (413)', () => {
+  it('rejects an oversized body by Content-Length before parsing or touching the limiters', async () => {
+    // In prod the inbound request carries Content-Length; undici doesn't populate it for an
+    // in-memory body, so set it explicitly to simulate a >32KB upload.
+    const huge = makeRequest();
+    huge.headers.set('content-length', String(40 * 1024));
+    const res = await POST(huge);
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: 'PAYLOAD_TOO_LARGE' });
+    // Guarded before any rate-limit / budget work.
+    expect(sessionLimitMock).not.toHaveBeenCalled();
+    expect(budgetLimitMock).not.toHaveBeenCalled();
+    expect(streamEventsMock).not.toHaveBeenCalled();
+    expect(warnMock).toHaveBeenCalledWith(
+      expect.objectContaining({ max: 32 * 1024 }),
+      'planner.chat.denied.too_large',
+    );
+  });
+});
+
 describe('POST /api/planner/chat — per-IP sub-cap (#547)', () => {
   it('denies with 429 when the per-IP daily bucket is exhausted (fresh bb_sid does not help)', async () => {
     perIpLimitMock.mockResolvedValue({ allowed: false, remaining: 0, retryAfter: 1234 });
@@ -370,14 +390,17 @@ describe('POST /api/planner/chat — provider frame carries server-computed isFa
     providerOrderMock.mockReturnValue(['gemini', 'groq']);
     streamEventsMock.mockReturnValue([{ kind: 'provider', id: 'gemini', model: 'gemini-x' }]);
     const text = await (await POST(makeRequest())).text();
-    expect(providerFrame(text)).toEqual({ id: 'gemini', model: 'gemini-x', isFallback: false });
+    // `model` is deliberately NOT forwarded to the client (info-leak) — only id + isFallback.
+    const frame = providerFrame(text);
+    expect(frame).toEqual({ id: 'gemini', isFallback: false });
+    expect(frame).not.toHaveProperty('model');
   });
 
   it('isFallback=true when the streamed provider differs from the configured primary', async () => {
     providerOrderMock.mockReturnValue(['groq', 'gemini']);
     streamEventsMock.mockReturnValue([{ kind: 'provider', id: 'gemini', model: 'gemini-x' }]);
     const text = await (await POST(makeRequest())).text();
-    expect(providerFrame(text)).toEqual({ id: 'gemini', model: 'gemini-x', isFallback: true });
+    expect(providerFrame(text)).toEqual({ id: 'gemini', isFallback: true });
   });
 });
 
